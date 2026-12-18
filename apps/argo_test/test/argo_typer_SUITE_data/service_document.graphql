@@ -106,8 +106,11 @@ type Query {
   json: JSON
   requiredJson: JSON!
   root: Child
+  search: SearchResult
   x: Int!
   y: Int
 }
+
+union SearchResult = Droid | Human
 
 scalar JSON @ArgoCodec(codec: DESC)

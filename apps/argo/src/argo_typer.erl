@@ -63,7 +63,8 @@
     definition :: argo_graphql_field_definition:t()
 }).
 -record(selected_field_node, {
-    by :: argo_graphql_selection_set:selection(),
+    % fragment spreads and inline fragments enclosing the field at this selection level, outermost first
+    fragments = [] :: [argo_graphql_fragment_spread:t() | argo_graphql_inline_fragment:t()],
     field :: argo_graphql_field:t()
 }).
 
@@ -551,32 +552,30 @@ collect_field_wire_types__field_map(
     State1 = #collect_field_wire_types{
         typer = Typer1, selection_type_definition = SelectionTypeDefinition, exact_selections = ExactSelections1
     },
-    [SelectedFieldNode = #selected_field_node{by = SelectedBy, field = Field} | SelectedFieldNodeList],
+    [SelectedFieldNode = #selected_field_node{fragments = Fragments, field = Field} | SelectedFieldNodeList],
     FieldMap1
 ) ->
     SelectionType = SelectionTypeDefinition#argo_graphql_type_definition.name,
     FieldName = Field#argo_graphql_field.name,
     ResponseKey = argo_graphql_field:get_response_key(Field),
-    OptionTypeCondition =
-        case SelectedBy of
-            #argo_graphql_field{} ->
-                none;
-            #argo_graphql_fragment_spread{name = FragmentName} ->
-                FragmentDefinition = get_fragment_definition(Typer1, FragmentName),
-                FragmentTypeCondition = FragmentDefinition#argo_graphql_fragment_definition.type_condition,
-                {some, FragmentTypeCondition};
-            #argo_graphql_inline_fragment{type_condition = OptionInlineFragmentTypeCondition} ->
-                OptionInlineFragmentTypeCondition
+    TypeConditions = [fragment_type_condition(Typer1, Fragment) || Fragment <- Fragments],
+    % the innermost type condition decides where the field is defined
+    OptionTypeCondition = lists:foldl(
+        fun
+            (none, Acc) -> Acc;
+            (Some = {some, _}, _Acc) -> Some
         end,
-    ExactSelection =
-        case OptionTypeCondition of
-            none ->
-                true;
-            {some, SelectionType} ->
-                true;
-            {some, _TypeCondition} ->
-                false
+        none,
+        TypeConditions
+    ),
+    % exact only if every enclosing fragment applies to the selection type itself
+    ExactSelection = lists:all(
+        fun
+            (none) -> true;
+            ({some, TypeCondition}) -> TypeCondition =:= SelectionType
         end,
+        TypeConditions
+    ),
     ExactSelections2 =
         case ExactSelection of
             false ->
@@ -597,14 +596,15 @@ collect_field_wire_types__record_fields(State1 = #collect_field_wire_types{}, []
     State1;
 collect_field_wire_types__record_fields(
     State1 = #collect_field_wire_types{typer = Typer1, exact_selections = ExactSelections}, [
-        #field_map{node = #selected_field_node{by = SelectedBy, field = Field}, definition = FieldDefinition} | FieldMap
+        #field_map{node = #selected_field_node{fragments = Fragments, field = Field}, definition = FieldDefinition}
+        | FieldMap
     ]
 ) ->
     ResponseKey = argo_graphql_field:get_response_key(Field),
     Omittable =
         (not sets:is_element(ResponseKey, ExactSelections)) orelse
             maybe_omit_selection(Field) orelse
-            maybe_omit_selection(SelectedBy),
+            lists:any(fun maybe_omit_selection/1, Fragments),
     FieldSelectionSet = Field#argo_graphql_field.selection_set,
     FieldType = FieldDefinition#argo_graphql_field_definition.type,
     {State2, FieldWireType} =
@@ -757,7 +757,7 @@ collect_fields_static(ServiceDocument, ExecutableDocument, [Selection | Selectio
                             #argo_graphql_field{name = FieldName} ->
                                 FieldName
                         end,
-                    SelectedFieldNode = #selected_field_node{by = Selection, field = Field},
+                    SelectedFieldNode = #selected_field_node{field = Field},
                     GroupedFields2 =
                         case argo_index_map:find(ResponseKey, GroupedFields1) of
                             {ok, GroupForResponseKey1} ->
@@ -800,8 +800,8 @@ collect_fields_static(ServiceDocument, ExecutableDocument, [Selection | Selectio
                                         []
                                 end,
                             GroupForResponseKey2 = lists:foldl(
-                                fun(#selected_field_node{field = Field}, GroupForResponseKey1_Acc1) ->
-                                    SelectedFieldNode = #selected_field_node{by = Selection, field = Field},
+                                fun(Node = #selected_field_node{fragments = Fragments}, GroupForResponseKey1_Acc1) ->
+                                    SelectedFieldNode = Node#selected_field_node{fragments = [Selection | Fragments]},
                                     GroupForResponseKey1_Acc2 = GroupForResponseKey1_Acc1 ++ [SelectedFieldNode],
                                     GroupForResponseKey1_Acc2
                                 end,
@@ -843,8 +843,8 @@ collect_fields_static(ServiceDocument, ExecutableDocument, [Selection | Selectio
                                         []
                                 end,
                             GroupForResponseKey2 = lists:foldl(
-                                fun(#selected_field_node{field = Field}, GroupForResponseKey1_Acc1) ->
-                                    SelectedFieldNode = #selected_field_node{by = Selection, field = Field},
+                                fun(Node = #selected_field_node{fragments = Fragments}, GroupForResponseKey1_Acc1) ->
+                                    SelectedFieldNode = Node#selected_field_node{fragments = [Selection | Fragments]},
                                     GroupForResponseKey1_Acc2 = GroupForResponseKey1_Acc1 ++ [SelectedFieldNode],
                                     GroupForResponseKey1_Acc2
                                 end,
@@ -870,6 +870,17 @@ collect_fields_static(ServiceDocument, ExecutableDocument, [Selection | Selectio
     end;
 collect_fields_static(_ServiceDocument, _ExecutableDocument, [], VisitedFragments1, GroupedFields1) ->
     {GroupedFields1, VisitedFragments1}.
+
+%% @private
+-spec fragment_type_condition(Typer, Fragment) -> OptionTypeCondition when
+    Typer :: t(),
+    Fragment :: argo_graphql_fragment_spread:t() | argo_graphql_inline_fragment:t(),
+    OptionTypeCondition :: argo_types:option(argo_types:name()).
+fragment_type_condition(Typer, #argo_graphql_fragment_spread{name = FragmentName}) ->
+    FragmentDefinition = get_fragment_definition(Typer, FragmentName),
+    {some, FragmentDefinition#argo_graphql_fragment_definition.type_condition};
+fragment_type_condition(_Typer, #argo_graphql_inline_fragment{type_condition = OptionTypeCondition}) ->
+    OptionTypeCondition.
 
 %% @private
 -spec merge_field_wire_type(Path, A, B) -> C when
