@@ -174,3 +174,61 @@ query Argo_1_2_JSON {
   requiredJson
   nullRequiredJson: requiredJson
 }
+
+# Test: fields under nested fragments are typed with every enclosing fragment
+
+query NestedFragmentTypeCondition {
+  root {
+    __typename
+    ...RootFragmentTypeCondition
+  }
+}
+
+query NestedFragmentSpreadOmittable($include: Boolean = false, $skip: Boolean = true) {
+  root {
+    __typename
+    ...RootFragmentNestedInclude
+    required {
+      ... {
+        ...RootFragmentSimple @skip(if: $skip)
+      }
+    }
+  }
+}
+
+query NestedFragmentInterfaceFieldDefinition {
+  hero {
+    ...HeroFragment
+  }
+}
+
+query NestedFragmentUnionFieldDefinition {
+  search {
+    ...SearchResultFragment
+  }
+}
+
+fragment RootFragmentTypeCondition on Child {
+  ... on Child {
+    typeConditionInlineMatch: __typename
+  }
+  ... on Object {
+    typeConditionInlineNoMatch: __typename
+  }
+}
+
+fragment RootFragmentNestedInclude on Child {
+  ...RootFragmentSimple @include(if: $include)
+}
+
+fragment HeroFragment on Character {
+  ... on Human {
+    name
+  }
+}
+
+fragment SearchResultFragment on SearchResult {
+  ... on Human {
+    name
+  }
+}

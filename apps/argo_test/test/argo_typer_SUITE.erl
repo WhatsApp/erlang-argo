@@ -42,6 +42,10 @@
     test_issue_8_inline_fragment_omittable/1,
     test_issue_19_field_selection_merging/1,
     test_issue_19_field_selection_merging_invalid/1,
+    test_nested_fragment_type_condition/1,
+    test_nested_fragment_spread_omittable/1,
+    test_nested_fragment_interface_field_definition/1,
+    test_nested_fragment_union_field_definition/1,
     test_argo_typer_resolver/1,
     test_argo_1_2_json/1,
     test_simple_introspection_query/1
@@ -69,6 +73,10 @@ groups() ->
             test_issue_8_inline_fragment_omittable,
             test_issue_19_field_selection_merging,
             test_issue_19_field_selection_merging_invalid,
+            test_nested_fragment_type_condition,
+            test_nested_fragment_spread_omittable,
+            test_nested_fragment_interface_field_definition,
+            test_nested_fragment_union_field_definition,
             test_argo_typer_resolver,
             test_argo_1_2_json,
             test_simple_introspection_query
@@ -296,6 +304,102 @@ test_issue_19_field_selection_merging_invalid(Config) ->
     ED = test_server:lookup_config(executable_document, Config),
     OpName = {some, <<"FieldSelectionMergingInvalidQuery">>},
     ?assertError(badarg, argo_typer:derive_wire_type(SD, ED, OpName)),
+    ok.
+
+test_nested_fragment_type_condition(Config) ->
+    ServiceDocument = test_server:lookup_config(service_document, Config),
+    ExecutableDocument = test_server:lookup_config(executable_document, Config),
+    {_, WireType} = argo_typer:derive_wire_type(
+        ServiceDocument, ExecutableDocument, {some, <<"NestedFragmentTypeCondition">>}
+    ),
+    Actual = erlang:iolist_to_binary(argo:format(WireType)),
+    Expected =
+        <<
+            "{\n"
+            "  data: {\n"
+            "    root: {\n"
+            "      __typename: STRING<String>\n"
+            "      typeConditionInlineMatch: STRING<String>\n"
+            "      typeConditionInlineNoMatch?: STRING<String>\n"
+            "    }?\n"
+            "  }?\n"
+            "  errors?: ERROR[]\n"
+            "  extensions?: EXTENSIONS\n"
+            "}"
+        >>,
+    ?assertEqual(Expected, Actual),
+    ok.
+
+test_nested_fragment_spread_omittable(Config) ->
+    ServiceDocument = test_server:lookup_config(service_document, Config),
+    ExecutableDocument = test_server:lookup_config(executable_document, Config),
+    {_, WireType} = argo_typer:derive_wire_type(
+        ServiceDocument, ExecutableDocument, {some, <<"NestedFragmentSpreadOmittable">>}
+    ),
+    Actual = erlang:iolist_to_binary(argo:format(WireType)),
+    Expected =
+        <<
+            "{\n"
+            "  data: {\n"
+            "    root: {\n"
+            "      __typename: STRING<String>\n"
+            "      includeAlways?: STRING<String>\n"
+            "      skipNever?: STRING<String>\n"
+            "      required: {\n"
+            "        includeAlways?: STRING<String>\n"
+            "        skipNever?: STRING<String>\n"
+            "      }\n"
+            "    }?\n"
+            "  }?\n"
+            "  errors?: ERROR[]\n"
+            "  extensions?: EXTENSIONS\n"
+            "}"
+        >>,
+    ?assertEqual(Expected, Actual),
+    ok.
+
+test_nested_fragment_interface_field_definition(Config) ->
+    ServiceDocument = test_server:lookup_config(service_document, Config),
+    ExecutableDocument = test_server:lookup_config(executable_document, Config),
+    {_, WireType} = argo_typer:derive_wire_type(
+        ServiceDocument, ExecutableDocument, {some, <<"NestedFragmentInterfaceFieldDefinition">>}
+    ),
+    Actual = erlang:iolist_to_binary(argo:format(WireType)),
+    Expected =
+        <<
+            "{\n"
+            "  data: {\n"
+            "    hero: {\n"
+            "      name?: STRING<String>\n"
+            "    }?\n"
+            "  }?\n"
+            "  errors?: ERROR[]\n"
+            "  extensions?: EXTENSIONS\n"
+            "}"
+        >>,
+    ?assertEqual(Expected, Actual),
+    ok.
+
+test_nested_fragment_union_field_definition(Config) ->
+    ServiceDocument = test_server:lookup_config(service_document, Config),
+    ExecutableDocument = test_server:lookup_config(executable_document, Config),
+    {_, WireType} = argo_typer:derive_wire_type(
+        ServiceDocument, ExecutableDocument, {some, <<"NestedFragmentUnionFieldDefinition">>}
+    ),
+    Actual = erlang:iolist_to_binary(argo:format(WireType)),
+    Expected =
+        <<
+            "{\n"
+            "  data: {\n"
+            "    search: {\n"
+            "      name?: STRING<String>\n"
+            "    }?\n"
+            "  }?\n"
+            "  errors?: ERROR[]\n"
+            "  extensions?: EXTENSIONS\n"
+            "}"
+        >>,
+    ?assertEqual(Expected, Actual),
     ok.
 
 test_argo_typer_resolver(Config) ->
